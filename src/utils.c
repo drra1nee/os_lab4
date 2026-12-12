@@ -61,3 +61,70 @@ int read_line(char *buf, int size) {
 
     return too_long ? -2 : (int)len;
 }
+
+static int utf8_char_len(unsigned char c) {
+    if (c < 0x80)           return 1;
+    if ((c & 0xE0) == 0xC0) return 2;
+    if ((c & 0xF0) == 0xE0) return 3;
+    if ((c & 0xF8) == 0xF0) return 4;
+    return 1;
+}
+
+int read_line_chunk(char *buf, int size, int *eol) {
+    int len = 0;
+    *eol = 0;
+
+    while (len < size - 1) {
+        int c = getchar();
+        if (c == EOF) {
+            *eol = 1;
+            if (len == 0) {
+                buf[0] = '\0';
+                return -1;
+            }
+            break;
+        }
+        if (c == '\n') {
+            while (len > 0 && buf[len - 1] == '\r')
+                len--;
+            *eol = 1;
+            break;
+        }
+        if (c == '\r') {
+            int next = getchar();
+            if (next == '\n' || next == EOF) {
+                while (len > 0 && buf[len - 1] == '\r')
+                    len--;
+                *eol = 1;
+                break;
+            }
+            buf[len++] = '\r';
+            ungetc(next, stdin);
+            continue;
+        }
+
+        int need = utf8_char_len((unsigned char)c);
+        if (len > 0 && len + need >= size) {
+            ungetc(c, stdin);
+            break;
+        }
+
+        buf[len++] = (char)c;
+        for (int i = 1; i < need && len < size - 1; i++) {
+            int b = getchar();
+            if (b == EOF) {
+                *eol = 1;
+                buf[len] = '\0';
+                return len;
+            }
+            if ((b & 0xC0) != 0x80) {
+                ungetc(b, stdin);
+                break;
+            }
+            buf[len++] = (char)b;
+        }
+    }
+
+    buf[len] = '\0';
+    return len;
+}

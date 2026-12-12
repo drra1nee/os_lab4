@@ -7,6 +7,7 @@
 
 typedef struct {
     LONG  done;   // 1 - данных больше не будет
+    LONG  eol;    // 1 - конец строки, 0 - продолжение длинной строки
     DWORD seq;
     DWORD len;
     char  data[SHM_DATA_SIZE];
@@ -24,9 +25,9 @@ int channel_open(channel_t *chan, DWORD parent_pid, int idx);
 void channel_close(channel_t *chan);
 
 // 0 если все ок, -1 ошибка, 1 если потомок peer уже завершился
-int channel_send(channel_t *chan, HANDLE peer, const char *data, DWORD len, DWORD seq, LONG done);
+int channel_send(channel_t *chan, HANDLE peer, const char *data, DWORD len, DWORD seq, LONG eol, LONG done);
 
-// 1 строка, 0 конец данных, -1 ошибка, 2 если родитель peer завершился
-int channel_recv(channel_t *chan, HANDLE peer, char *out, DWORD *len, DWORD *seq);
+// 1 фрагмент строки, 0 конец данных, -1 ошибка, 2 если родитель peer завершился
+int channel_recv(channel_t *chan, HANDLE peer, char *out, DWORD *len, DWORD *seq, LONG *eol);
 
 #endif

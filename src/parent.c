@@ -78,7 +78,7 @@ static int finish_children(child_t *children, int n) {
         if (children[i].pi.hProcess == NULL)
             continue;
         if (children[i].alive) {
-            int r = channel_send(&children[i].chan, children[i].pi.hProcess, "", 0, 0, 1);
+            int r = channel_send(&children[i].chan, children[i].pi.hProcess, "", 0, 0, 1, 1);
             if (r == 1)
                 log_msg("PARENT", "%s завершился раньше сигнала об окончании данных", children[i].exe);
             if (r != 0)
@@ -188,31 +188,50 @@ int main(void) {
     fflush(stdout);
 
     DWORD seq = 0, sent = 0;
-    for (;;) {
-        int n = read_line(line, sizeof(line));
-        if (n == -1 || n == 0)
+    int eof = 0;
+    while (!eof) {
+        int eol = 0;
+        int n = read_line_chunk(line, sizeof(line), &eol);
+        if (n == -1 || (n == 0 && eol))
             break;
-        if (n == -2) {
-            fprintf(stderr, "Строка длиннее %d байт пропущена\n", SHM_DATA_SIZE - 1);
-            continue;
-        }
 
         seq++;
         child_t *c = (seq % 2 != 0) ? &children[0] : &children[1];
         log_msg("PARENT", "строка %lu (%s) -> %s", seq,
                 (seq % 2 != 0) ? "нечётная" : "чётная", c->exe);
 
-        int r = channel_send(&c->chan, c->pi.hProcess, line, (DWORD)n, seq, 0);
-        if (r == 1) {
-            log_msg("PARENT", "ошибка: %s (PID %lu) завершился раньше времени, ввод прекращён",
-                    c->exe, c->pi.dwProcessId);
-            c->alive = 0;
-            rc = -1;
-            break;
+        DWORD parts = 0, total = 0;
+        for (;;) {
+            if (n < 0) {
+                n = 0;
+                eol = 1;
+                eof = 1;
+            }
+            int r = channel_send(&c->chan, c->pi.hProcess, line, (DWORD)n, seq, eol, 0);
+            if (r == 1) {
+                log_msg("PARENT", "ошибка: %s (PID %lu) завершился раньше времени, ввод прекращён",
+                        c->exe, c->pi.dwProcessId);
+                c->alive = 0;
+                rc = -1;
+                eof = 1;
+                break;
+            }
+            if (r < 0) {
+                rc = -1;
+                eof = 1;
+                break;
+            }
+            parts++;
+            total += (DWORD)n;
+            if (eol)
+                break;
+            n = read_line_chunk(line, sizeof(line), &eol);
         }
-        if (r < 0) {
-            rc = -1;
+        if (rc != 0)
             break;
+        if (parts > 1) {
+            log_msg("PARENT", "строка %lu (%s) передана полностью (%lu фрагм., %lu байт) -> %s",
+                    seq, (seq % 2 != 0) ? "нечётная" : "чётная", parts, total, c->exe);
         }
         sent++;
     }

@@ -62,9 +62,12 @@ int main(int argc, char **argv) {
     log_msg(tag, "запущен, канал %ld открыт, результат пишется в stdout", idx);
 
     DWORD count = 0;
+    DWORD cur_seq = 0;
+    DWORD cur_parts = 0;
     for (;;) {
         DWORD len = 0, seq = 0;
-        int r = channel_recv(&chan, parent, line, &len, &seq);
+        LONG eol = 0;
+        int r = channel_recv(&chan, parent, line, &len, &seq, &eol);
         if (r == 0)
             break;
         if (r == 2) {
@@ -78,13 +81,27 @@ int main(int argc, char **argv) {
         }
 
         int n = remove_vowels(line, out);
-        log_msg(tag, "строка %lu: \"%s\" -> \"%s\"", seq, line, out);
-        out[n++] = '\n';
-        if (write_all(out_h, out, (DWORD)n) < 0) {
+        if (seq != cur_seq) {
+            cur_seq = seq;
+            cur_parts = 0;
+        }
+        cur_parts++;
+
+        if (cur_parts == 1 && eol) {
+            log_msg(tag, "строка %lu: \"%s\" -> \"%s\"", seq, line, out);
+        } else {
+            log_msg(tag, "строка %lu (фрагмент %lu%s): %lu -> %d байт",
+                    seq, cur_parts, eol ? ", конец" : "", len, n);
+        }
+
+        if (eol)
+            out[n++] = '\n';
+        if (n > 0 && write_all(out_h, out, (DWORD)n) < 0) {
             rc = 1;
             break;
         }
-        count++;
+        if (eol)
+            count++;
     }
 
     channel_close(&chan);

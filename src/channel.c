@@ -107,7 +107,7 @@ void channel_close(channel_t *chan) {
     channel_reset(chan);
 }
 
-int channel_send(channel_t *chan, HANDLE peer, const char *data, DWORD len, DWORD seq, LONG done) {
+int channel_send(channel_t *chan, HANDLE peer, const char *data, DWORD len, DWORD seq, LONG eol, LONG done) {
     // потомок первым, чтобы не писать строку мертвому процессу
     HANDLE w[2] = { peer, chan->ev_free };
     DWORD r = WaitForMultipleObjects(2, w, FALSE, INFINITE);
@@ -118,7 +118,11 @@ int channel_send(channel_t *chan, HANDLE peer, const char *data, DWORD len, DWOR
         return -1;
     }
 
+    if (len >= SHM_DATA_SIZE)
+        len = SHM_DATA_SIZE - 1;
+
     chan->view->done = done;
+    chan->view->eol = eol;
     chan->view->seq = seq;
     chan->view->len = len;
     memcpy(chan->view->data, data, len);
@@ -131,7 +135,7 @@ int channel_send(channel_t *chan, HANDLE peer, const char *data, DWORD len, DWOR
     return 0;
 }
 
-int channel_recv(channel_t *chan, HANDLE peer, char *out, DWORD *len, DWORD *seq) {
+int channel_recv(channel_t *chan, HANDLE peer, char *out, DWORD *len, DWORD *seq, LONG *eol) {
     // событие первым, чтобы дочитать уже переданное
     HANDLE w[2] = { chan->ev_ready, peer };
     DWORD r = WaitForMultipleObjects(2, w, FALSE, INFINITE);
@@ -143,12 +147,14 @@ int channel_recv(channel_t *chan, HANDLE peer, char *out, DWORD *len, DWORD *seq
     }
 
     LONG done = chan->view->done;
+    LONG is_eol = chan->view->eol;
     DWORD n = chan->view->len;
     if (n >= SHM_DATA_SIZE)
         n = SHM_DATA_SIZE - 1;
 
     *seq = chan->view->seq;
     *len = n;
+    *eol = is_eol;
     memcpy(out, chan->view->data, n);
     out[n] = '\0';
 
